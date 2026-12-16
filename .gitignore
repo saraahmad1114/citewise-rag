@@ -39,3 +39,11 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# source documents are fetched, not committed (see docs/sources.json)
+docs/pdf/
+# python
+__pycache__/
+.venv/
+*.pyc
+!.env.example

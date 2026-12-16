@@ -1,0 +1,38 @@
+name: Documents and questions
+
+on:
+  push:
+    branches: [main]
+    paths: ["docs/**", "evals/questions.jsonl", "evals/verify_questions.py", "scripts/fetch_docs.py", ".github/workflows/docs-check.yml"]
+  pull_request:
+    paths: ["docs/**", "evals/questions.jsonl", "evals/verify_questions.py", "scripts/fetch_docs.py"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Fetch source documents
+        run: python scripts/fetch_docs.py
+      - name: Check every evidence quote against its PDF
+        run: python evals/verify_questions.py
+      - name: Page table
+        if: always()
+        run: |
+          python - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import json
+          print("| id | doc | page | status |\n|---|---|---|---|")
+          for line in open("evals/questions.jsonl"):
+              r = json.loads(line)
+              if r["type"] == "in_scope":
+                  print(f"| {r['id']} | {r['doc']} | {r['page']} | {r['page_status']} |")
+          PY
