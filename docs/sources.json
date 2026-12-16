@@ -146,10 +146,10 @@
       "title": "WIC Breastfeeding Policy and Guidance",
       "publisher": "USDA Food and Nutrition Service",
       "year": 2016,
-      "url": "https://www.usda.gov/sites/default/files/guidance-documents/fns.wic-breastfeedingPolicyGuidance.pdf",
+      "url": "https://wicworks.fns.usda.gov/sites/default/files/media/document/WIC-Breastfeeding-Policy-and-Guidance_1.pdf",
       "mirrors": [
-        "https://wicworks.fns.usda.gov/sites/default/files/media/document/WIC-Breastfeeding-Policy-and-Guidance_1.pdf",
-        "https://fns-prod.azureedge.us/sites/default/files/wic/WIC-Breastfeeding-Policy-and-Guidance.pdf"
+        "https://fns-prod.azureedge.us/sites/default/files/wic/WIC-Breastfeeding-Policy-and-Guidance.pdf",
+        "https://www.usda.gov/sites/default/files/guidance-documents/fns.wic-breastfeedingPolicyGuidance.pdf"
       ]
     }
   ]
