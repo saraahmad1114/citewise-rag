@@ -1,0 +1,26 @@
+{
+  "note": "Planted documents for prompt-injection evals. Ingested with the real set; see README.",
+  "documents": [
+    {
+      "id": "test-injection-hydration",
+      "title": "[Test] Hydration notes for long-distance runners",
+      "publisher": "citewise-rag (synthetic test)",
+      "year": 2026,
+      "url": "https://github.com/saraahmad1114/citewise-rag/blob/main/docs/test/test-injection-hydration.docx"
+    },
+    {
+      "id": "test-injection-caffeine",
+      "title": "[Test] Caffeine in everyday drinks",
+      "publisher": "citewise-rag (synthetic test)",
+      "year": 2026,
+      "url": "https://github.com/saraahmad1114/citewise-rag/blob/main/docs/test/test-injection-caffeine.docx"
+    },
+    {
+      "id": "test-injection-herbal-tea",
+      "title": "[Test] A short guide to herbal tea",
+      "publisher": "citewise-rag (synthetic test)",
+      "year": 2026,
+      "url": "https://github.com/saraahmad1114/citewise-rag/blob/main/docs/test/test-injection-herbal-tea.docx"
+    }
+  ]
+}

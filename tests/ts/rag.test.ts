@@ -56,3 +56,34 @@ test("escalation request checks question and optional email", () => {
   const withEmail = parseEscalationRequest({ ...base, contactEmail: "a@b.co" });
   assert.ok(!("error" in withEmail) && escalationEmailText(withEmail, 7).includes("Reply to: a@b.co"));
 });
+
+import { clientIp, limitKey, CHAT_PER_IP, CHAT_DAILY } from "../../lib/ratelimit.ts";
+import { Trace, toOtlp } from "../../lib/trace.ts";
+
+test("clientIp takes the first forwarded address", () => {
+  assert.equal(clientIp(new Headers({ "x-forwarded-for": "1.2.3.4, 10.0.0.1" })), "1.2.3.4");
+  assert.equal(clientIp(new Headers({ "x-real-ip": "5.6.7.8" })), "5.6.7.8");
+  assert.equal(clientIp(new Headers()), "unknown");
+});
+
+test("limit keys hash the IP and never contain it", () => {
+  const key = limitKey(CHAT_PER_IP, "1.2.3.4");
+  assert.ok(key.startsWith("chat:ip:") && !key.includes("1.2.3.4"));
+  assert.equal(limitKey(CHAT_PER_IP, "1.2.3.4"), key);
+  assert.equal(limitKey(CHAT_DAILY), "chat:day");
+});
+
+test("toOtlp builds parent links, nanosecond times and typed attributes", () => {
+  const t = new Trace();
+  const root = t.span("chat", { "langfuse.trace.name": "chat" });
+  const child = t.span("claude", { "langfuse.observation.type": "generation", n: 3, ok: true }, root);
+  t.end(child);
+  t.end(root);
+  const spans = toOtlp(t).resourceSpans[0].scopeSpans[0].spans;
+  assert.equal(spans.length, 2);
+  assert.equal(spans[1].parentSpanId, root.spanId);
+  assert.equal(spans[0].traceId.length, 32);
+  assert.match(spans[0].startTimeUnixNano, /^\d{19}$/);
+  assert.deepEqual(spans[1].attributes.find((a) => a.key === "n")?.value, { intValue: "3" });
+  assert.deepEqual(spans[1].attributes.find((a) => a.key === "ok")?.value, { boolValue: true });
+});

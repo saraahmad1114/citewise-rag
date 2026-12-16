@@ -23,6 +23,8 @@ from .parse import extract_pages
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES = ROOT / "docs" / "sources.json"
 DOC_DIR = ROOT / "docs" / "pdf"
+TEST_SOURCES = ROOT / "docs" / "test" / "sources.json"
+TEST_DIR = ROOT / "docs" / "test"
 
 EMBED_MODEL = "voyage-4-lite"
 EMBED_DIM = 1024
@@ -38,11 +40,19 @@ def load_env() -> None:
 
 
 def find_file(doc_id: str) -> Path | None:
-    for suffix in (".pdf", ".docx", ".xlsx"):
-        path = DOC_DIR / f"{doc_id}{suffix}"
-        if path.exists():
-            return path
+    for folder in (DOC_DIR, TEST_DIR):
+        for suffix in (".pdf", ".docx", ".xlsx"):
+            path = folder / f"{doc_id}{suffix}"
+            if path.exists():
+                return path
     return None
+
+
+def load_sources(include_tests: bool = True) -> list[dict]:
+    docs = json.loads(SOURCES.read_text())["documents"]
+    if include_tests and TEST_SOURCES.exists():
+        docs += json.loads(TEST_SOURCES.read_text())["documents"]
+    return docs
 
 
 def sha256(path: Path) -> str:
@@ -113,10 +123,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="parse and chunk only")
     parser.add_argument("--force", action="store_true", help="re-ingest unchanged documents")
     parser.add_argument("--only", nargs="*", help="document ids to ingest")
+    parser.add_argument("--skip-tests", action="store_true", help="leave out the planted injection-test documents")
     args = parser.parse_args(argv)
 
     load_env()
-    docs = json.loads(SOURCES.read_text())["documents"]
+    docs = load_sources(include_tests=not args.skip_tests)
     if args.only:
         docs = [d for d in docs if d["id"] in set(args.only)]
 

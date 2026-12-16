@@ -1,7 +1,8 @@
 // POST /api/escalate: the person confirmed the hand-off card. Store it, then
 // email the team through Resend when RESEND_API_KEY and ESCALATION_TO are set.
-import { createClient } from "@supabase/supabase-js";
 import { escalationEmailText, parseEscalationRequest } from "@/lib/escalate";
+import { allow, clientIp, ESCALATE_PER_IP } from "@/lib/ratelimit";
+import { serverClient } from "@/lib/supabase";
 
 export async function POST(request: Request) {
   if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
@@ -16,9 +17,10 @@ export async function POST(request: Request) {
   const req = parseEscalationRequest(body);
   if ("error" in req) return Response.json({ error: req.error }, { status: 400 });
 
-  const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, {
-    auth: { persistSession: false },
-  });
+  const supabase = serverClient();
+  if (!(await allow(supabase, ESCALATE_PER_IP, clientIp(request.headers)))) {
+    return Response.json({ error: "Too many requests. Please try again later." }, { status: 429 });
+  }
   const { data, error } = await supabase
     .from("escalations")
     .insert({ question: req.question, summary: req.summary, reason: req.reason, contact_email: req.contactEmail })

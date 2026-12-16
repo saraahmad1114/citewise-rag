@@ -1,8 +1,8 @@
 // Embeds a question with Voyage and runs the hybrid search function in Supabase.
-import { createClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Source } from "./rag";
 
-const EMBED_MODEL = "voyage-4-lite";
+export const EMBED_MODEL = "voyage-4-lite";
 const EMBED_DIM = 1024;
 
 export async function embedQuery(text: string): Promise<number[]> {
@@ -34,10 +34,12 @@ type MatchRow = {
   score: number;
 };
 
-export async function searchChunks(question: string, embedding: number[], k = 8): Promise<Source[]> {
-  const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
-    auth: { persistSession: false },
-  });
+export async function searchChunks(
+  supabase: SupabaseClient,
+  question: string,
+  embedding: number[],
+  k = 8,
+): Promise<Source[]> {
   const { data, error } = await supabase.rpc("match_chunks", {
     query_embedding: `[${embedding.join(",")}]`,
     query_text: question,
