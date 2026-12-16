@@ -47,3 +47,7 @@ __pycache__/
 .venv/
 *.pyc
 !.env.example
+
+# eval outputs (baseline.json is committed)
+evals/results/*.json
+!evals/results/baseline.json

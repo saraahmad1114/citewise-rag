@@ -9,7 +9,7 @@ export const maxDuration = 60;
 const MODEL = "claude-opus-5-5";
 
 type Event =
-  | { type: "sources"; sources: Omit<Source, "content">[] }
+  | { type: "sources"; sources: Source[] }
   | { type: "text"; text: string }
   | { type: "done"; stopReason: string | null }
   | { type: "error"; message: string };
@@ -54,7 +54,8 @@ export async function POST(request: Request) {
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       const send = (e: Event) => controller.enqueue(encoder.encode(JSON.stringify(e) + "\n"));
-      send({ type: "sources", sources: sources.map((s) => ({ chunkId: s.chunkId, documentId: s.documentId, title: s.title, sourceUrl: s.sourceUrl, page: s.page, score: s.score })) });
+      // Excerpt text is included so the eval runner can judge faithfulness.
+      send({ type: "sources", sources });
       try {
         const response = client.beta.messages.stream(
           {

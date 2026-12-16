@@ -1,0 +1,81 @@
+name: Evals
+
+# Runs the full question set against the app built from this commit.
+# Each run calls Claude about 110 times (answers plus judging), so it runs on
+# pull requests that touch the answer path, and by hand from the Actions tab.
+on:
+  workflow_dispatch:
+    inputs:
+      judge_model:
+        description: "Model that grades the answers"
+        default: "claude-opus-5-5"
+  pull_request:
+    paths:
+      - "app/api/**"
+      - "lib/**"
+      - "evals/**"
+      - "supabase/migrations/**"
+
+permissions:
+  contents: read
+
+jobs:
+  evals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      VOYAGE_API_KEY: ${{ secrets.VOYAGE_API_KEY }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      JUDGE_MODEL: ${{ inputs.judge_model || 'claude-opus-5-5' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check secrets
+        id: secrets
+        run: |
+          missing=""
+          for k in ANTHROPIC_API_KEY VOYAGE_API_KEY SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY; do
+            [ -z "${!k}" ] && missing="$missing $k"
+          done
+          if [ -n "$missing" ]; then
+            echo "::notice::Evals skipped. Add these repository secrets:$missing"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.secrets.outputs.ready == 'true'
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        if: steps.secrets.outputs.ready == 'true'
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Build and start the app
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          npm ci
+          npm run build
+          npx next start -p 3000 > next.log 2>&1 &
+          for i in $(seq 1 30); do curl -s -o /dev/null localhost:3000 && break; sleep 2; done
+
+      - name: Run evals
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          pip install -r requirements.txt
+          python -m evals.run_evals --check | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep results
+        if: always() && steps.secrets.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-results
+          path: |
+            evals/results/results.json
+            next.log
