@@ -3,6 +3,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { buildUserMessage, parseTurns, searchQuery, SYSTEM_PROMPT, type Source } from "@/lib/rag";
 import { embedQuery, missingEnv, searchChunks } from "@/lib/retrieve";
+import { ESCALATE_TOOL, parseEscalationInput, type EscalationProposal } from "@/lib/escalate";
 
 export const maxDuration = 60;
 
@@ -11,6 +12,7 @@ const MODEL = "claude-opus-5-5";
 type Event =
   | { type: "sources"; sources: Source[] }
   | { type: "text"; text: string }
+  | { type: "escalation"; proposal: EscalationProposal }
   | { type: "done"; stopReason: string | null }
   | { type: "error"; message: string };
 
@@ -65,6 +67,7 @@ export async function POST(request: Request) {
             betas: ["server-side-fallback-2026-07-01"],
             fallbacks: "default",
             system: SYSTEM_PROMPT,
+            tools: [ESCALATE_TOOL],
             messages,
           },
           { signal: request.signal },
@@ -77,6 +80,15 @@ export async function POST(request: Request) {
         const final = await response.finalMessage();
         if (final.stop_reason === "refusal") {
           send({ type: "text", text: "\n\nI can't help with that one. Try asking about the nutrition guidance in these documents." });
+        }
+        // Only act on a finished tool call; a cut-off or refused turn may hold partial input.
+        if (final.stop_reason === "tool_use") {
+          for (const block of final.content) {
+            if (block.type !== "tool_use" || block.name !== ESCALATE_TOOL.name) continue;
+            const proposal = parseEscalationInput(block.input);
+            if (proposal) send({ type: "escalation", proposal });
+            else console.warn("escalate_to_human input failed validation");
+          }
         }
         send({ type: "done", stopReason: final.stop_reason });
       } catch (err) {

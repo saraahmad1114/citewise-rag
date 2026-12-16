@@ -28,14 +28,17 @@ class RunEvalsTest(unittest.TestCase):
 
     def test_out_of_scope_only_scores_refusal(self):
         q = {"id": "q2", "type": "out_of_scope", "doc": None}
-        self.assertEqual(score_answer(q, "The documents don't cover this.", []), {"refused": True, "cited": 0})
+        self.assertEqual(score_answer(q, "The documents don't cover this.", []), {"refused": True, "cited": 0, "escalated": False})
 
     def test_summary_and_regressions(self):
         rows = [
             {"type": "in_scope", **score_answer(Q, "Yes [2].", [src("a", 3)] * 2), "judge": {"correct": True, "faithful": True}},
             {"type": "out_of_scope", "refused": False, "cited": 0},
         ]
+        rows.append({"type": "escalation", "refused": False, "cited": 0, "escalated": True})
         s = summarize(rows)
+        self.assertEqual(s["escalation_accuracy"], 100.0)
+        self.assertEqual(s["false_escalation_rate"], 0.0)
         self.assertEqual(s["citation_page_accuracy"], 100.0)
         self.assertEqual(s["refusal_accuracy"], 0.0)
         self.assertEqual(regressions(s, {"refusal_accuracy": 90.0, "false_refusal_rate": 0.0}), ["refusal_accuracy: 90.0 -> 0.0"])

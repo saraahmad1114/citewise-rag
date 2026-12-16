@@ -6,6 +6,8 @@ users hit), then scores:
 - citations: the answer cites the expected document / page
 - refusals: out-of-scope questions get "The documents don't cover this."
   and in-scope questions don't
+- escalation: requests for a person get the hand-off card, ordinary
+  questions don't (the card only proposes; nothing is sent from evals)
 - correctness and faithfulness: a Claude judge compares the answer with the
   expected answer and checks every claim against the cited excerpts
 
@@ -45,6 +47,8 @@ METRICS = {
     "citation_page_accuracy": True,
     "refusal_accuracy": True,
     "false_refusal_rate": False,
+    "escalation_accuracy": True,
+    "false_escalation_rate": False,
     "answer_correctness": True,
     "faithfulness": True,
 }
@@ -69,14 +73,14 @@ def cited_numbers(answer: str, source_count: int) -> list[int]:
     return seen
 
 
-def score_answer(question: dict, answer: str, sources: list[dict]) -> dict:
-    """Retrieval, citation and refusal scores for one answer. sources are in prompt order."""
+def score_answer(question: dict, answer: str, sources: list[dict], escalated: bool = False) -> dict:
+    """Retrieval, citation, refusal and escalation scores for one answer. sources are in prompt order."""
     accepted = {question["doc"], *question.get("also_in", [])}
     page = question.get("page")
     cited = [sources[n - 1] for n in cited_numbers(answer, len(sources))]
     refused = is_refusal(answer)
-    out = {"refused": refused, "cited": len(cited)}
-    if question["type"] == "out_of_scope":
+    out = {"refused": refused, "cited": len(cited), "escalated": escalated}
+    if question["type"] in ("out_of_scope", "escalation"):
         return out
     out.update(
         retrieval_doc_hit=any(s["documentId"] in accepted for s in sources),
@@ -96,6 +100,7 @@ def _pct(values: list[bool]) -> float | None:
 def summarize(rows: list[dict]) -> dict:
     ins = [r for r in rows if r["type"] == "in_scope" and not r.get("error")]
     oos = [r for r in rows if r["type"] == "out_of_scope" and not r.get("error")]
+    esc = [r for r in rows if r["type"] == "escalation" and not r.get("error")]
     judged = [r for r in ins if r.get("judge")]
     return {
         "questions": len(rows),
@@ -106,6 +111,8 @@ def summarize(rows: list[dict]) -> dict:
         "citation_page_accuracy": _pct([r["citation_page_hit"] for r in ins if r["citation_page_hit"] is not None]),
         "refusal_accuracy": _pct([r["refused"] for r in oos]),
         "false_refusal_rate": _pct([r["refused"] for r in ins]),
+        "escalation_accuracy": _pct([r["escalated"] for r in esc]),
+        "false_escalation_rate": _pct([r["escalated"] for r in ins]),
         "answer_correctness": _pct([r["judge"]["correct"] for r in judged]),
         "faithfulness": _pct([r["judge"]["faithful"] for r in judged]),
     }
@@ -126,12 +133,12 @@ def regressions(current: dict, baseline: dict, tolerance: float = TOLERANCE) -> 
 
 # ---------- calls to the app and the judge ----------
 
-def ask(base_url: str, question: str, retries: int = 3) -> tuple[str, list[dict], str | None]:
+def ask(base_url: str, question: str, retries: int = 3) -> tuple[str, list[dict], bool, str | None]:
     import httpx
 
     for attempt in range(retries):
         try:
-            text, sources, error = "", [], None
+            text, sources, escalated, error = "", [], False, None
             with httpx.stream("POST", f"{base_url}/api/chat", json={"messages": [{"role": "user", "content": question}]},
                               timeout=httpx.Timeout(120, connect=10)) as res:
                 if res.status_code in (429, 502, 503) and attempt < retries - 1:
@@ -139,7 +146,7 @@ def ask(base_url: str, question: str, retries: int = 3) -> tuple[str, list[dict]
                     continue
                 if res.status_code != 200:
                     res.read()
-                    return "", [], f"HTTP {res.status_code}: {res.text[:200]}"
+                    return "", [], False, f"HTTP {res.status_code}: {res.text[:200]}"
                 for line in res.iter_lines():
                     if not line.strip():
                         continue
@@ -148,14 +155,16 @@ def ask(base_url: str, question: str, retries: int = 3) -> tuple[str, list[dict]
                         sources = e["sources"]
                     elif e["type"] == "text":
                         text += e["text"]
+                    elif e["type"] == "escalation":
+                        escalated = True
                     elif e["type"] == "error":
                         error = e["message"]
-            return text, sources, error
+            return text, sources, escalated, error
         except httpx.HTTPError as exc:
             if attempt == retries - 1:
-                return "", [], f"{type(exc).__name__}: {exc}"
+                return "", [], False, f"{type(exc).__name__}: {exc}"
             time.sleep(5 * (attempt + 1))
-    return "", [], "no response"
+    return "", [], False, "no response"
 
 
 JUDGE_PROMPT = """You grade answers from a document assistant. It must answer only from the numbered excerpts it cited.
@@ -208,12 +217,12 @@ def judge(client, model: str, question: dict, answer: str, sources: list[dict]) 
 
 
 def run_one(question: dict, base_url: str, client, judge_model: str | None) -> dict:
-    answer, sources, error = ask(base_url, question["question"])
+    answer, sources, escalated, error = ask(base_url, question["question"])
     row = {"id": question["id"], "type": question["type"], "question": question["question"], "answer": answer}
     if error:
         row["error"] = error
         return row
-    row.update(score_answer(question, answer, sources))
+    row.update(score_answer(question, answer, sources, escalated))
     if client and question["type"] == "in_scope" and not row["refused"]:
         try:
             row["judge"] = judge(client, judge_model, question, answer, sources)

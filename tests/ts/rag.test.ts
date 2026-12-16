@@ -37,3 +37,22 @@ test("searchQuery adds the previous question for short follow-ups", () => {
   ];
   assert.equal(searchQuery(turns), "How much sodium per day?\nAnd for kids?");
 });
+
+import { escalationEmailText, parseEscalationInput, parseEscalationRequest } from "../../lib/escalate.ts";
+
+test("escalation input must have both fields within limits", () => {
+  assert.deepEqual(parseEscalationInput({ reason: " r ", summary: "s" }), { reason: "r", summary: "s" });
+  assert.equal(parseEscalationInput({ reason: "r" }), null);
+  assert.equal(parseEscalationInput({ reason: "r", summary: "x".repeat(1001) }), null);
+  assert.equal(parseEscalationInput(null), null);
+});
+
+test("escalation request checks question and optional email", () => {
+  const base = { reason: "r", summary: "s", question: "q" };
+  const ok = parseEscalationRequest({ ...base, contactEmail: "" });
+  assert.ok(!("error" in ok) && ok.contactEmail === null);
+  assert.ok("error" in parseEscalationRequest({ ...base, contactEmail: "not-an-email" }));
+  assert.ok("error" in parseEscalationRequest({ reason: "r", summary: "s" }));
+  const withEmail = parseEscalationRequest({ ...base, contactEmail: "a@b.co" });
+  assert.ok(!("error" in withEmail) && escalationEmailText(withEmail, 7).includes("Reply to: a@b.co"));
+});

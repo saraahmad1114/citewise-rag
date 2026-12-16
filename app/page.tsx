@@ -11,7 +11,16 @@ type SourceMeta = {
   score: number;
 };
 
-type Turn = { role: "user" | "assistant"; content: string; sources?: SourceMeta[]; error?: string };
+type Proposal = { reason: string; summary: string };
+
+type Turn = {
+  role: "user" | "assistant";
+  content: string;
+  sources?: SourceMeta[];
+  error?: string;
+  escalation?: Proposal;
+  question?: string;
+};
 
 const EXAMPLES = [
   "How much sodium should adults have per day?",
@@ -67,6 +76,65 @@ function SourceList({ text, sources }: { text: string; sources: SourceMeta[] }) 
   );
 }
 
+function EscalationCard({ proposal, question }: { proposal: Proposal; question: string }) {
+  const [email, setEmail] = useState("");
+  const [state, setState] = useState<"ask" | "sending" | "sent" | "declined" | "failed">("ask");
+  const [note, setNote] = useState("");
+
+  async function send() {
+    setState("sending");
+    try {
+      const res = await fetch("/api/escalate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...proposal, question, contactEmail: email.trim() || null }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setNote(body.error ?? "Couldn't send the request.");
+        setState("failed");
+        return;
+      }
+      setState("sent");
+    } catch {
+      setNote("Couldn't reach the server.");
+      setState("failed");
+    }
+  }
+
+  if (state === "declined") return <p className="mt-3 text-sm text-zinc-500">Okay, nothing was sent.</p>;
+  if (state === "sent")
+    return <p className="mt-3 text-sm text-emerald-700">Sent. Someone from the team will follow up{email ? " by email" : ""}.</p>;
+
+  return (
+    <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm dark:border-amber-700 dark:bg-amber-950">
+      <p className="font-semibold">Send this to a person on the team?</p>
+      <p className="mt-1 text-zinc-700 dark:text-zinc-300">{proposal.summary}</p>
+      <input
+        type="email"
+        value={email}
+        onChange={(e) => setEmail(e.target.value)}
+        maxLength={254}
+        placeholder="Your email, if you'd like a reply (optional)"
+        className="mt-3 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950"
+      />
+      <div className="mt-3 flex gap-2">
+        <button
+          onClick={send}
+          disabled={state === "sending"}
+          className="rounded-lg bg-amber-600 px-3 py-1.5 font-medium text-white disabled:opacity-50"
+        >
+          {state === "sending" ? "Sending…" : "Send to the team"}
+        </button>
+        <button onClick={() => setState("declined")} className="rounded-lg px-3 py-1.5 text-zinc-600 dark:text-zinc-400">
+          No thanks
+        </button>
+      </div>
+      {state === "failed" && <p className="mt-2 text-red-600">{note}</p>}
+    </div>
+  );
+}
+
 export default function Home() {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [input, setInput] = useState("");
@@ -76,8 +144,8 @@ export default function Home() {
   async function ask(question: string) {
     const q = question.trim();
     if (!q || busy) return;
-    const history = [...turns.filter((t) => !t.error), { role: "user" as const, content: q }];
-    setTurns([...history, { role: "assistant", content: "", sources: [] }]);
+    const history = [...turns.filter((t) => !t.error && t.content), { role: "user" as const, content: q }];
+    setTurns([...history, { role: "assistant", content: "", sources: [], question: q }]);
     setInput("");
     setBusy(true);
 
@@ -108,6 +176,7 @@ export default function Home() {
           const e = JSON.parse(line);
           if (e.type === "sources") update((t) => ({ ...t, sources: e.sources }));
           else if (e.type === "text") update((t) => ({ ...t, content: t.content + e.text }));
+          else if (e.type === "escalation") update((t) => ({ ...t, escalation: e.proposal }));
           else if (e.type === "error") update((t) => ({ ...t, error: e.message }));
         }
       }
@@ -156,9 +225,10 @@ export default function Home() {
                   <Answer text={t.content} sources={t.sources ?? []} />
                   <SourceList text={t.content} sources={t.sources ?? []} />
                 </>
-              ) : !t.error ? (
+              ) : t.escalation ? null : !t.error ? (
                 <p className="text-sm text-zinc-500">Searching the documents…</p>
               ) : null}
+              {t.escalation && <EscalationCard proposal={t.escalation} question={t.question ?? ""} />}
               {t.error && <p className="text-sm text-red-600">{t.error}</p>}
             </div>
           ),
