@@ -72,14 +72,11 @@
       "url": "https://www.fda.gov/media/83740/download"
     },
     {
-      "id": "fsis-food-safety-at-risk",
-      "title": "Food Safety: A Need-to-Know Guide for Those at Risk",
-      "publisher": "USDA Food Safety and Inspection Service",
-      "year": 2025,
-      "url": "https://www.fsis.usda.gov/sites/default/files/media_file/2021-04/at-risk-booklet.pdf",
-      "mirrors": [
-        "https://www.fda.gov/media/83744/download"
-      ]
+      "id": "fda-food-safety-at-risk",
+      "title": "Food Safety for Older Adults and People with Cancer, Diabetes, HIV/AIDS, Organ Transplants, and Autoimmune Diseases",
+      "publisher": "U.S. Food and Drug Administration and USDA Food Safety and Inspection Service",
+      "year": 2020,
+      "url": "https://www.fda.gov/media/83744/download"
     },
     {
       "id": "nih-healthy-diet-checklist",
@@ -151,7 +148,8 @@
       "year": 2016,
       "url": "https://www.usda.gov/sites/default/files/guidance-documents/fns.wic-breastfeedingPolicyGuidance.pdf",
       "mirrors": [
-        "https://fns-prod.azureedge.us/sites/default/files/resource-files/WIC-Breastfeeding-Policy-and-Guidance.pdf"
+        "https://wicworks.fns.usda.gov/sites/default/files/media/document/WIC-Breastfeeding-Policy-and-Guidance_1.pdf",
+        "https://fns-prod.azureedge.us/sites/default/files/wic/WIC-Breastfeeding-Policy-and-Guidance.pdf"
       ]
     }
   ]

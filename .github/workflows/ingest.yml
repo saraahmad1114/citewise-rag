@@ -30,3 +30,10 @@ jobs:
           VOYAGE_API_KEY: ${{ secrets.VOYAGE_API_KEY }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: python -m ingest.ingest ${{ inputs.force && '--force' || '' }}
+      - name: Retrieval check (top-5 hit rate)
+        env:
+          VOYAGE_API_KEY: ${{ secrets.VOYAGE_API_KEY }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          python -m evals.retrieval_eval | tee retrieval.txt
+          { echo '```'; cat retrieval.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
