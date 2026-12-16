@@ -22,8 +22,11 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - name: Fetch source documents
+        id: fetch
+        continue-on-error: true
         run: python scripts/fetch_docs.py
       - name: Check every evidence quote against its PDF
+        if: always()
         run: python evals/verify_questions.py
       - name: Page table
         if: always()
@@ -36,3 +39,6 @@ jobs:
               if r["type"] == "in_scope":
                   print(f"| {r['id']} | {r['doc']} | {r['page']} | {r['page_status']} |")
           PY
+      - name: Fail if any document could not be fetched
+        if: steps.fetch.outcome == 'failure'
+        run: exit 1
