@@ -6,9 +6,12 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "node --experimental-strip-types --test tests/ts/*.test.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.22.0",
+    "@supabase/supabase-js": "^2.120.1",
     "next": "16.5.2",
     "react": "19.3.1",
     "react-dom": "19.3.1"

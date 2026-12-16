@@ -1,69 +1,193 @@
-import Image from "next/image";
+"use client";
+
+import { useRef, useState } from "react";
+
+type SourceMeta = {
+  chunkId: number;
+  documentId: string;
+  title: string;
+  sourceUrl: string;
+  page: number;
+  score: number;
+};
+
+type Turn = { role: "user" | "assistant"; content: string; sources?: SourceMeta[]; error?: string };
+
+const EXAMPLES = [
+  "How much sodium should adults have per day?",
+  "Is it safe to eat deli meat while pregnant?",
+  "How long can cooked food sit out before it should be thrown away?",
+];
+
+function pageLink(s: SourceMeta) {
+  return `${s.sourceUrl.split("#")[0]}#page=${s.page}`;
+}
+
+function Answer({ text, sources }: { text: string; sources: SourceMeta[] }) {
+  const parts = text.split(/(\[\d{1,2}\])/g);
+  return (
+    <p className="whitespace-pre-wrap leading-7">
+      {parts.map((part, i) => {
+        const m = part.match(/^\[(\d{1,2})\]$/);
+        const s = m ? sources[Number(m[1]) - 1] : undefined;
+        if (!s) return <span key={i}>{part}</span>;
+        return (
+          <a
+            key={i}
+            href={pageLink(s)}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={`${s.title}, page ${s.page}`}
+            className="mx-0.5 rounded bg-emerald-100 px-1 text-xs font-semibold text-emerald-800 no-underline hover:bg-emerald-200 dark:bg-emerald-900 dark:text-emerald-100"
+          >
+            {m![1]}
+          </a>
+        );
+      })}
+    </p>
+  );
+}
+
+function SourceList({ text, sources }: { text: string; sources: SourceMeta[] }) {
+  const cited = new Set([...text.matchAll(/\[(\d{1,2})\]/g)].map((m) => Number(m[1])));
+  const shown = sources.map((s, i) => ({ s, n: i + 1 })).filter(({ n }) => cited.has(n));
+  if (shown.length === 0) return null;
+  return (
+    <ol className="mt-3 space-y-1 border-t border-zinc-200 pt-3 text-sm text-zinc-600 dark:border-zinc-700 dark:text-zinc-400">
+      {shown.map(({ s, n }) => (
+        <li key={n}>
+          <span className="font-semibold">[{n}]</span>{" "}
+          <a href={pageLink(s)} target="_blank" rel="noopener noreferrer" className="underline">
+            {s.title}
+          </a>
+          , page {s.page}
+        </li>
+      ))}
+    </ol>
+  );
+}
 
 export default function Home() {
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const bottom = useRef<HTMLDivElement>(null);
+
+  async function ask(question: string) {
+    const q = question.trim();
+    if (!q || busy) return;
+    const history = [...turns.filter((t) => !t.error), { role: "user" as const, content: q }];
+    setTurns([...history, { role: "assistant", content: "", sources: [] }]);
+    setInput("");
+    setBusy(true);
+
+    const update = (fn: (t: Turn) => Turn) =>
+      setTurns((prev) => [...prev.slice(0, -1), fn(prev[prev.length - 1])]);
+
+    try {
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messages: history.map(({ role, content }) => ({ role, content })) }),
+      });
+      if (!res.ok || !res.body) {
+        const body = await res.json().catch(() => ({}));
+        update((t) => ({ ...t, error: body.error ?? `Request failed (${res.status})` }));
+        return;
+      }
+      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buffer = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += value;
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const e = JSON.parse(line);
+          if (e.type === "sources") update((t) => ({ ...t, sources: e.sources }));
+          else if (e.type === "text") update((t) => ({ ...t, content: t.content + e.text }));
+          else if (e.type === "error") update((t) => ({ ...t, error: e.message }));
+        }
+      }
+    } catch {
+      update((t) => ({ ...t, error: "Couldn't reach the server." }));
+    } finally {
+      setBusy(false);
+      bottom.current?.scrollIntoView({ behavior: "smooth" });
+    }
+  }
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
+    <main className="mx-auto flex min-h-screen w-full max-w-3xl flex-col px-4 py-8">
+      <header className="mb-6">
+        <h1 className="text-2xl font-semibold">Citewise</h1>
+        <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+          Ask about U.S. government nutrition and food safety guidance. Every answer cites the page it came from.
+          General information only, not medical advice.
+        </p>
+      </header>
+
+      <section className="flex-1 space-y-6">
+        {turns.length === 0 && (
+          <div className="space-y-2">
+            <p className="text-sm text-zinc-500">Try one of these:</p>
+            {EXAMPLES.map((ex) => (
+              <button
+                key={ex}
+                onClick={() => ask(ex)}
+                className="block w-full rounded-lg border border-zinc-200 px-4 py-2 text-left text-sm hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-900"
+              >
+                {ex}
+              </button>
+            ))}
+          </div>
+        )}
+        {turns.map((t, i) =>
+          t.role === "user" ? (
+            <div key={i} className="ml-auto max-w-[85%] rounded-2xl bg-zinc-900 px-4 py-2 text-white dark:bg-zinc-100 dark:text-zinc-900">
+              {t.content}
+            </div>
+          ) : (
+            <div key={i} className="rounded-2xl border border-zinc-200 px-4 py-3 dark:border-zinc-700">
+              {t.content ? (
+                <>
+                  <Answer text={t.content} sources={t.sources ?? []} />
+                  <SourceList text={t.content} sources={t.sources ?? []} />
+                </>
+              ) : !t.error ? (
+                <p className="text-sm text-zinc-500">Searching the documents…</p>
+              ) : null}
+              {t.error && <p className="text-sm text-red-600">{t.error}</p>}
+            </div>
+          ),
+        )}
+        <div ref={bottom} />
+      </section>
+
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          ask(input);
+        }}
+        className="sticky bottom-0 mt-6 flex gap-2 bg-white py-3 dark:bg-black"
+      >
+        <input
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          maxLength={2000}
+          placeholder="Ask a question about the documents"
+          className="flex-1 rounded-lg border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950"
         />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+        <button
+          type="submit"
+          disabled={busy || !input.trim()}
+          className="rounded-lg bg-emerald-700 px-4 py-2 font-medium text-white disabled:opacity-50"
+        >
+          Ask
+        </button>
+      </form>
+    </main>
   );
 }
