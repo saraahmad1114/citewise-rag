@@ -1,0 +1,32 @@
+name: Ingest documents
+
+# Run by hand from the Actions tab once the repository secrets
+# VOYAGE_API_KEY and DATABASE_URL are set (Settings > Secrets and variables > Actions).
+on:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Re-ingest documents that haven't changed
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Fetch source documents
+        run: python scripts/fetch_docs.py
+      - name: Embed and load into Supabase
+        env:
+          VOYAGE_API_KEY: ${{ secrets.VOYAGE_API_KEY }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: python -m ingest.ingest ${{ inputs.force && '--force' || '' }}
